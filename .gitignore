@@ -1,0 +1,15 @@
+# Your own lists and the addresses they hold
+lists.json
+data/
+
+# Secrets
+.env
+.env.*
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS and editor
+.DS_Store
+.vscode/

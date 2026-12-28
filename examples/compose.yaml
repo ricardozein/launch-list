@@ -1,0 +1,23 @@
+# Runs the service with a read-only file system and no extra privileges.
+# Put a proxy with HTTPS in front of port 8080. See the README.
+#
+#   cp lists.example.json lists.json   # then edit it
+#   docker compose -f examples/compose.yaml up -d --build
+services:
+  launch-list:
+    build: ..
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ../lists.json:/app/lists.json:ro
+      - data:/data
+
+volumes:
+  data:

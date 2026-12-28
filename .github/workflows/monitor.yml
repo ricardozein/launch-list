@@ -1,0 +1,22 @@
+# Asks a running copy of the service if it is up. GitHub emails the owner of the
+# repository when a run fails. It does nothing until the repository variable
+# HEALTH_URL holds the address, for example https://forms.example.com/healthz
+name: monitor
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  health:
+    if: vars.HEALTH_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HEALTH_URL: ${{ vars.HEALTH_URL }}
+    steps:
+      - name: The service answers over HTTPS
+        run: test "$(curl --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 15 "$HEALTH_URL")" = "ok"

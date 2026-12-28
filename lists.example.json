@@ -1,0 +1,11 @@
+{
+  "my-product": {
+    "product": "My Product",
+    "origins": ["https://example.com", "https://www.example.com"],
+    "home": "https://example.com/",
+    "thanks": "https://example.com/thanks",
+    "notices": {
+      "one-email-2026": "One email when it is ready, and nothing else."
+    }
+  }
+}
