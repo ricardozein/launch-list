@@ -18,7 +18,8 @@ const USAGE = `Usage: node src/cli.mjs <command>
   export <list>             the list as CSV: email, created_at, notice
   remove <list> <email>     delete one address, for a person who asks
   clear <list> --yes        delete a whole list
-  snapshot                  write today's copy of the database now`
+  snapshot                  write today's copy of the database now
+  copy <file>               write a complete copy to a new file, for a backup`
 
 const fail = (message) => {
   console.error(message)
@@ -74,6 +75,11 @@ try {
     store.settle()
     replaceSnapshots({ store, dir: snapshots })
     console.log(`Deleted ${removed} ${removed === 1 ? 'address' : 'addresses'} from ${name}, and replaced the daily copies.`)
+  } else if (command === 'copy') {
+    if (!args[0]) fail('Name the file to write.')
+    if (existsSync(args[0])) fail(`${args[0]} exists. Name a new file.`)
+    store.snapshot(args[0])
+    console.log(`Wrote ${args[0]}`)
   } else if (command === 'snapshot') {
     const { file: target, made } = keepDailySnapshot({ store, dir: snapshots, keep: config.snapshotsKept })
     console.log(made ? `Wrote ${target}` : `Today's copy already exists: ${target}`)

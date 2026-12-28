@@ -80,3 +80,18 @@ test('a list that left the configuration can still be exported and cleared', (t)
   assert.match(run('export', 'fieldforfield').stdout, /Maya@nfs\.example/)
   assert.match(run('clear', 'fieldforfield', '--yes').stdout, /^Deleted 2 addresses/)
 })
+
+test('copy writes a complete copy to a new file and never over an old one', (t) => {
+  const { dir, run } = setup(t)
+  const target = join(dir, 'copy.db')
+
+  assert.equal(run('copy', target).stdout, `Wrote ${target}\n`)
+  const copy = openStore(target)
+  t.after(copy.close)
+  assert.deepEqual(copy.counts(), { claimgrep: 1, fieldforfield: 2 })
+
+  const again = run('copy', target)
+  assert.equal(again.status, 1)
+  assert.match(again.stderr, /exists\. Name a new file/)
+  assert.match(run('copy').stderr, /Name the file to write/)
+})

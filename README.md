@@ -134,13 +134,14 @@ Run these where the service runs, for example with `docker exec launch-list node
 | `remove <list> <email>` | Deletes one address, for a person who asks. |
 | `clear <list> --yes` | Deletes a whole list. |
 | `snapshot` | Writes today's copy of the database now. |
+| `copy <file>` | Writes a complete copy to a new file. It is safe while the service runs. |
 
 `remove` and `clear` overwrite the rows in the database file and replace the daily copies, so the address is in no file of the data folder afterwards. A copy you took to another machine is yours to delete.
 
 ## Data
 
 - `launch-list.db` in `DATA_DIR` is the database. Next to it, `snapshots/` holds one copy per day.
-- The copies guard against a mistake or a damaged file. They do not guard against a lost disk, so copy the newest one to another machine from time to time.
+- The copies guard against a mistake or a damaged file. They do not guard against a lost disk. For that, write a fresh copy with `copy <file>` and take it to another machine from time to time.
 - The log is one line of JSON per request, with the time, the list and the outcome. It holds no email address and no internet address.
 
 ## Development

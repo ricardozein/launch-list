@@ -2,7 +2,7 @@
   "name": "launch-list",
   "version": "1.0.0",
   "private": true,
-  "description": "Stores the email addresses left in the waiting-list forms of FieldForField and ClaimGrep",
+  "description": "A small self-hosted service for waiting-list forms. Node and SQLite, no dependencies.",
   "license": "MIT",
   "author": "Ricardo Zein",
   "repository": {
