@@ -73,3 +73,29 @@ test('the other settings have defaults and limits', () => {
     assert.throws(() => loadConfig({ LISTS_JSON, ...wrong }), ConfigError, JSON.stringify(wrong))
   }
 })
+
+test('the owner pages and the email settings are checked together', () => {
+  const LISTS_JSON = JSON.stringify({ demo: list() })
+  const off = loadConfig({ LISTS_JSON })
+  assert.deepEqual([off.admins, off.publicUrl, off.mail, off.notifyEveryMs], [[], null, { apiKey: null, from: null }, 600_000])
+
+  const on = loadConfig({ LISTS_JSON, ADMIN_EMAILS: ' Owner@NFS.example, second@nfs.example ', PUBLIC_URL: 'https://forms.example', RESEND_API_KEY: 'key', MAIL_FROM: 'Lists <lists@mail.nfs.example>', NOTIFY_EVERY_MINUTES: '30' })
+  assert.deepEqual(on.admins, ['owner@nfs.example', 'second@nfs.example'])
+  assert.equal(on.publicUrl, 'https://forms.example')
+  assert.deepEqual(on.mail, { apiKey: 'key', from: 'Lists <lists@mail.nfs.example>' })
+  assert.equal(on.notifyEveryMs, 1_800_000)
+  assert.equal(loadConfig({ LISTS_JSON, ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example', RESEND_API_KEY: 'key', MAIL_FROM: 'lists@mail.nfs.example' }).mail.from, 'lists@mail.nfs.example')
+
+  const wrong = [
+    [{ ADMIN_EMAILS: 'owner@nfs.example' }, /PUBLIC_URL must hold the address of this service/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example, nope', PUBLIC_URL: 'https://forms.example' }, /"nope" is not an email address/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example/admin' }, /nothing after it/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'http://forms.example' }, /must use https/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example', RESEND_API_KEY: 'key' }, /go together/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example', MAIL_FROM: 'lists@nfs.example' }, /go together/],
+    [{ ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example', RESEND_API_KEY: 'key', MAIL_FROM: 'Lists' }, /MAIL_FROM must be an address/],
+    [{ RESEND_API_KEY: 'key', MAIL_FROM: 'lists@nfs.example' }, /nobody to write to/],
+    [{ NOTIFY_EVERY_MINUTES: '0' }, /NOTIFY_EVERY_MINUTES/]
+  ]
+  for (const [env, pattern] of wrong) assert.throws(() => loadConfig({ LISTS_JSON, ...env }), (error) => error instanceof ConfigError && pattern.test(error.message), JSON.stringify(env))
+})

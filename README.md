@@ -8,12 +8,13 @@ It needs Node 26 and nothing else. No package is installed.
 
 - **Takes a plain HTML form.** The form works without JavaScript. A site that wants to stay on the page can send the same form with `fetch`.
 - **Stores little.** The address, the list, the time, and which notice the visitor read. It does not store the internet address (IP) or anything about the browser, and it does not write them to its log.
-- **Shows nothing.** No web address lists or counts the addresses. You read a list with a command on the server.
+- **Shows the lists to you only.** The public sees no list and no count. The owners read them on a page behind a sign-in link, or with a command on the server.
+- **Tells you when addresses arrive.** The first one at once, then at most one email every ten minutes. It holds a count and a link, never an address.
 - **Tells a sender nothing.** A repeated address gets the same answer as a new one. So does a filled trap field.
 - **Limits abuse.** It takes posts only from the sites you name, and it limits the tries per internet address and per list. The counters live in memory for one hour.
 - **Deletes for real.** A deleted address is overwritten in the database file, and the daily copies are replaced.
 
-It sends no email and has no confirmation step. If you need those, use a mailing list manager such as [listmonk](https://listmonk.app).
+It sends no email to your visitors and has no confirmation step. If you need those, use a mailing list manager such as [listmonk](https://listmonk.app).
 
 ## Run it
 
@@ -71,6 +72,11 @@ The service refuses to start on a mistake and says which one.
 | `LIMIT_PER_LIST` | `1000` | Tries for one list in an hour, from everywhere. |
 | `SNAPSHOTS_KEPT` | `7` | Daily copies of the database to keep. |
 | `TRUST_PROXY` | `1` | `0` ignores `X-Real-Ip` and `X-Forwarded-For`. |
+| `ADMIN_EMAILS` | | The owners' addresses, with commas between them. It turns on the owner's page. |
+| `PUBLIC_URL` | | The address of this service, like `https://forms.example.com`. Needed with `ADMIN_EMAILS`. |
+| `RESEND_API_KEY` | | A key of [Resend](https://resend.com), to send the sign-in link and the notices. |
+| `MAIL_FROM` | | The sender of those emails, like `Lists <lists@example.com>`. Needed with the key. |
+| `NOTIFY_EVERY_MINUTES` | `10` | The shortest time between two notices. |
 
 ## The form
 
@@ -135,14 +141,32 @@ Run these where the service runs, for example with `docker exec launch-list node
 | `clear <list> --yes` | Deletes a whole list. |
 | `snapshot` | Writes today's copy of the database now. |
 | `copy <file>` | Writes a complete copy to a new file. It is safe while the service runs. |
+| `sign-in <email>` | Prints a sign-in link for an owner, for when email is not at hand. |
 
 `remove` and `clear` overwrite the rows in the database file and replace the daily copies, so the address is in no file of the data folder afterwards. A copy you took to another machine is yours to delete.
+
+## The owner's page
+
+Set `ADMIN_EMAILS` and `PUBLIC_URL`, and `/admin` shows each list: the addresses, newest first, with the time and the notice, and a CSV download.
+
+- **Signing in has no password.** You type your address. If it is one of the owners, a link goes to it. The link works once, for 15 minutes, and the session lasts 30 days on that device.
+- **It does not say who the owners are.** The page answers the same to an owner's address and to any other, and it sends at most 5 links an hour to one connection.
+- **Nothing that signs in is stored.** The database keeps only the hash of a link and of a session, so a copy of it opens nothing.
+- **The page only reads.** Deleting stays with the commands above.
+
+## Email notices
+
+With `RESEND_API_KEY` and `MAIL_FROM`, the service writes to the owners through Resend: the sign-in link, and a notice when addresses arrive.
+
+- The first new address is told at once. What arrives after that is gathered and told together, at most once every `NOTIFY_EVERY_MINUTES`.
+- A notice says how many addresses arrived on which list, with a link to the owner's page. It never holds an address, so the mail service sees none of your visitors.
+- Without a key the service runs as before, and `sign-in <email>` prints the link on the server.
 
 ## Data
 
 - `launch-list.db` in `DATA_DIR` is the database. Next to it, `snapshots/` holds one copy per day.
 - The copies guard against a mistake or a damaged file. They do not guard against a lost disk. For that, write a fresh copy with `copy <file>` and take it to another machine from time to time.
-- The log is one line of JSON per request, with the time, the list and the outcome. It holds no email address and no internet address.
+- The log is one line of JSON per event, with the time and the outcome. It holds no email address, no internet address and no sign-in link.
 
 ## Development
 

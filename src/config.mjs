@@ -7,8 +7,13 @@
  * afterwards, and the notices shown next to the form. A notice is the promise
  * the visitor read, so each stored address keeps the id of its notice. When a
  * site changes that text, add a new id and keep the old one.
+ *
+ * ADMIN_EMAILS turns on the owner's pages, and with RESEND_API_KEY and MAIL_FROM
+ * the service also writes to the owners: the sign-in link, and a notice when
+ * addresses arrive.
  */
 import { existsSync, readFileSync } from 'node:fs'
+import { parseEmail } from './email.mjs'
 
 const HOUR = 60 * 60 * 1000
 const LIST_NAME = /^[a-z0-9-]{1,40}$/
@@ -85,7 +90,28 @@ function whole(env, name, fallback, min, max) {
   return number
 }
 
+/** The owners' addresses, in small letters, from a text with commas or spaces between them. */
+function adminsFrom(env) {
+  return String(env.ADMIN_EMAILS ?? '').split(/[\s,;]+/).filter(Boolean).map((text) => parseEmail(text)?.key ?? fail(`ADMIN_EMAILS: "${text}" is not an email address.`))
+}
+
+/** The sender is an address, or a name with the address in angle brackets. */
+function senderFrom(env) {
+  const from = (env.MAIL_FROM ?? '').trim()
+  if (!from) return null
+  if (!parseEmail(from.match(/<([^<>]+)>$/)?.[1] ?? from)) fail('MAIL_FROM must be an address, or a name with the address in angle brackets: Lists <lists@example.com>')
+  return from
+}
+
 export function loadConfig(env = process.env) {
+  const admins = adminsFrom(env)
+  const publicUrl = env.PUBLIC_URL ? originOf(env.PUBLIC_URL, 'PUBLIC_URL') : null
+  const from = senderFrom(env)
+  const apiKey = env.RESEND_API_KEY || null
+  if (admins.length && !publicUrl) fail('ADMIN_EMAILS is set, so PUBLIC_URL must hold the address of this service, like https://forms.example.com')
+  if (Boolean(apiKey) !== Boolean(from)) fail('RESEND_API_KEY and MAIL_FROM go together. Set both, or neither.')
+  if (from && !admins.length) fail('MAIL_FROM is set but ADMIN_EMAILS is not, so there is nobody to write to.')
+
   return {
     lists: parseLists(listsFrom(env)),
     limits: {
@@ -101,6 +127,13 @@ export function loadConfig(env = process.env) {
     dataDir: env.DATA_DIR || 'data',
     port: whole(env, 'PORT', 8080, 1, 65_535),
     /** Off only when visitors reach the service with no proxy in front. */
-    trustProxy: env.TRUST_PROXY !== '0'
+    trustProxy: env.TRUST_PROXY !== '0',
+    /** Who may open the owner's pages. Empty turns the pages off. */
+    admins,
+    /** The address of this service, for the links in its emails and for its own forms. */
+    publicUrl,
+    mail: { apiKey, from },
+    /** The shortest time between two notices about new addresses. */
+    notifyEveryMs: whole(env, 'NOTIFY_EVERY_MINUTES', 10, 1, 1440) * 60 * 1000
   }
 }

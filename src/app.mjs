@@ -1,18 +1,11 @@
 import { parseEmail } from './email.mjs'
+import { addressOf, escapeHtml, HEADERS, originOf, readBody, TooLarge } from './http.mjs'
 import { addressKey, createLimiter } from './rate-limit.mjs'
 
 const ROUTE = /^\/v1\/lists\/([a-z0-9-]{1,40})$/
 const FORM_TYPE = 'application/x-www-form-urlencoded'
-
-/** Sent with every answer. The service shows no page worth framing, caching or indexing. */
-const HEADERS = {
-  'Cache-Control': 'no-store',
-  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
-  'Referrer-Policy': 'no-referrer',
-  'Strict-Transport-Security': 'max-age=31536000',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Robots-Tag': 'noindex'
-}
+/** The form address shows no page worth framing, and loads nothing. */
+const POLICY = { 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" }
 
 /** What a refused request is told: the status, and the page a plain form post gets. */
 const REFUSALS = {
@@ -25,49 +18,6 @@ const REFUSALS = {
   not_found: [404, 'Nothing here', 'This address is not a page.'],
   failed: [500, 'The form could not be saved', 'Please try again in a few minutes.']
 }
-
-class TooLarge extends Error {}
-
-function readBody(req, limit) {
-  return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length']) > limit) return reject(new TooLarge())
-    const chunks = []
-    let size = 0
-    req.on('data', (chunk) => {
-      size += chunk.length
-      if (size > limit) {
-        req.removeAllListeners('data')
-        return reject(new TooLarge())
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
-  })
-}
-
-/** The site a request came from. A browser sends Origin with a form post to another site. */
-function originOf(req) {
-  if (req.headers.origin) return req.headers.origin
-  try {
-    return new URL(req.headers.referer).origin
-  } catch {
-    return null
-  }
-}
-
-/**
- * The visitor's internet address. A proxy in front writes it into these headers
- * and removes what a client sent. With no proxy a client could write them
- * itself, so they are read only when the proxy is trusted.
- */
-function addressOf(req, trustProxy) {
-  if (!trustProxy) return req.socket.remoteAddress
-  const forwarded = req.headers['x-real-ip'] ?? String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim()
-  return forwarded || req.socket.remoteAddress
-}
-
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
 /** A page for a plain form post. It shows fixed texts only, never what was sent. */
 function page(title, text, list) {
@@ -89,14 +39,15 @@ function page(title, text, list) {
 }
 
 /**
- * Takes the waiting-list forms.
+ * Takes the waiting-list forms, and hands the owner's pages to `admin` when
+ * there is one.
  *
  * A request is counted against the limits before its address is read, a filled
  * trap field gets the same answer as a real visitor, and a repeated address
  * gets the same answer as a new one. So an answer tells a sender nothing about
  * who is on a list.
  */
-export function createApp({ lists, limits, store, trustProxy = true, log = () => {}, now = () => new Date() }) {
+export function createApp({ lists, limits, store, admin = null, notifier = null, trustProxy = true, log = () => {}, now = () => new Date() }) {
   const perAddress = createLimiter(limits.perAddress)
   const perList = createLimiter(limits.perList)
 
@@ -107,11 +58,12 @@ export function createApp({ lists, limits, store, trustProxy = true, log = () =>
     const asJson = String(req.headers.accept ?? '').includes('application/json')
 
     const send = (status, headers, body = '') => {
-      res.writeHead(status, { ...HEADERS, ...(allowed && { 'Access-Control-Allow-Origin': allowed, Vary: 'Origin' }), ...headers })
+      res.writeHead(status, { ...HEADERS, ...POLICY, ...(allowed && { 'Access-Control-Allow-Origin': allowed, Vary: 'Origin' }), ...headers })
       res.end(req.method === 'HEAD' ? '' : body)
     }
     const done = (outcome) => {
       log({ at: now().toISOString(), list: name, outcome })
+      if (outcome === 'stored') notifier?.add(name)
       if (asJson) return send(200, { 'Content-Type': 'application/json' }, '{"ok":true}\n')
       send(303, { Location: list.thanks })
     }
@@ -123,8 +75,10 @@ export function createApp({ lists, limits, store, trustProxy = true, log = () =>
     }
 
     try {
-      const { pathname } = new URL(req.url, 'http://localhost')
+      const url = new URL(req.url, 'http://localhost')
+      const { pathname } = url
       if (pathname === '/healthz' && ['GET', 'HEAD'].includes(req.method)) return send(200, { 'Content-Type': 'text/plain; charset=utf-8' }, 'ok\n')
+      if (admin && (pathname === '/admin' || pathname.startsWith('/admin/'))) return await admin.handle(req, res, url)
 
       const match = pathname.match(ROUTE)
       if (!match || !Object.hasOwn(lists, match[1])) return refuse('not_found')
@@ -181,6 +135,10 @@ export function createApp({ lists, limits, store, trustProxy = true, log = () =>
   return {
     handle,
     /** Forgets the internet addresses whose hour has passed. */
-    prune: (time) => { perAddress.prune(time); perList.prune(time) }
+    prune: (time) => {
+      perAddress.prune(time)
+      perList.prune(time)
+      admin?.prune(time)
+    }
   }
 }

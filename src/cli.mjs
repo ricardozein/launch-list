@@ -9,7 +9,10 @@
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { hashOf, newToken, SIGN_IN_MINUTES } from './auth.mjs'
 import { ConfigError, loadConfig } from './config.mjs'
+import { listCsv } from './csv.mjs'
+import { parseEmail } from './email.mjs'
 import { keepDailySnapshot, replaceSnapshots } from './snapshots.mjs'
 import { openStore } from './store.mjs'
 
@@ -19,7 +22,8 @@ const USAGE = `Usage: node src/cli.mjs <command>
   remove <list> <email>     delete one address, for a person who asks
   clear <list> --yes        delete a whole list
   snapshot                  write today's copy of the database now
-  copy <file>               write a complete copy to a new file, for a backup`
+  copy <file>               write a complete copy to a new file, for a backup
+  sign-in <email>           print a sign-in link for an owner, when email is not at hand`
 
 const fail = (message) => {
   console.error(message)
@@ -44,7 +48,6 @@ const file = join(config.dataDir, 'launch-list.db')
 if (!existsSync(file)) fail(`No database at ${file}. Set DATA_DIR, or run this where the service runs.`)
 
 const snapshots = join(config.dataDir, 'snapshots')
-const csv = (value) => (/[",\n]/.test(String(value ?? '')) ? `"${String(value).replaceAll('"', '""')}"` : String(value ?? ''))
 
 const store = openStore(file)
 try {
@@ -56,9 +59,7 @@ try {
   if (command === 'counts') {
     for (const name of names) console.log(`${name}\t${counts[name] ?? 0}`)
   } else if (command === 'export') {
-    const name = listArg()
-    console.log('email,created_at,notice')
-    for (const row of store.rows(name)) console.log([row.email, row.created_at, row.notice].map(csv).join(','))
+    process.stdout.write(listCsv(store.rows(listArg())))
   } else if (command === 'remove') {
     const name = listArg()
     if (!args[1]) fail('Name the address to delete.')
@@ -80,6 +81,14 @@ try {
     if (existsSync(args[0])) fail(`${args[0]} exists. Name a new file.`)
     store.snapshot(args[0])
     console.log(`Wrote ${args[0]}`)
+  } else if (command === 'sign-in') {
+    if (!config.admins.length) fail("The owner's pages are off. Set ADMIN_EMAILS and PUBLIC_URL.")
+    const email = parseEmail(args[0])?.key
+    if (!config.admins.includes(email)) fail(`Name one of the owners: ${config.admins.join(', ')}`)
+    const token = newToken()
+    store.addSignInLink({ hash: hashOf(token), email, expiresAt: new Date(Date.now() + SIGN_IN_MINUTES * 60_000).toISOString() })
+    console.log(`${config.publicUrl}/admin/session?token=${token}`)
+    console.log(`It works once, for ${SIGN_IN_MINUTES} minutes.`)
   } else if (command === 'snapshot') {
     const { file: target, made } = keepDailySnapshot({ store, dir: snapshots, keep: config.snapshotsKept })
     console.log(made ? `Wrote ${target}` : `Today's copy already exists: ${target}`)

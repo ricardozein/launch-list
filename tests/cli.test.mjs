@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { hashOf } from '../src/auth.mjs'
 import { openStore } from '../src/store.mjs'
 
 const CLI = new URL('../src/cli.mjs', import.meta.url).pathname
@@ -94,4 +95,30 @@ test('copy writes a complete copy to a new file and never over an old one', (t) 
   assert.equal(again.status, 1)
   assert.match(again.stderr, /exists\. Name a new file/)
   assert.match(run('copy').stderr, /Name the file to write/)
+})
+
+test('sign-in prints a link for an owner, and only for an owner', (t) => {
+  const { dir } = setup(t)
+  const env = { PATH: process.env.PATH, DATA_DIR: dir, LISTS_JSON, ADMIN_EMAILS: 'owner@nfs.example', PUBLIC_URL: 'https://forms.example' }
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' })
+
+  const made = run('sign-in', 'Owner@nfs.example')
+  assert.equal(made.status, 0)
+  const [, token] = made.stdout.match(/^https:\/\/forms\.example\/admin\/session\?token=([\w-]{43})\nIt works once, for 15 minutes\.\n$/)
+  const store = openStore(join(dir, 'launch-list.db'))
+  t.after(store.close)
+  assert.equal(store.signInLink(hashOf(token), new Date().toISOString()), 'owner@nfs.example')
+
+  assert.match(run('sign-in', 'stranger@nfs.example').stderr, /Name one of the owners: owner@nfs\.example/)
+  assert.match(run('sign-in').stderr, /Name one of the owners/)
+  const off = spawnSync(process.execPath, [CLI, 'sign-in', 'owner@nfs.example'], { env: { PATH: process.env.PATH, DATA_DIR: dir, LISTS_JSON }, encoding: 'utf8' })
+  assert.match(off.stderr, /The owner's pages are off/)
+})
+
+test('an exported address that looks like a formula is made plain text', (t) => {
+  const { dir, run } = setup(t)
+  const store = openStore(join(dir, 'launch-list.db'))
+  store.add({ list: 'claimgrep', email: '=cmd@nfs.example', key: '=cmd@nfs.example', notice: null, at: '2026-12-28T15:00:00.000Z' })
+  store.close()
+  assert.match(run('export', 'claimgrep').stdout, /\n'=cmd@nfs\.example,2026-12-28T15:00:00\.000Z,\n$/)
 })

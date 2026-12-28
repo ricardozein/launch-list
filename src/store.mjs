@@ -9,6 +9,17 @@ const SCHEMA = `
     notice TEXT,
     created_at TEXT NOT NULL,
     UNIQUE (list, email_key)
+  );
+  CREATE TABLE IF NOT EXISTS sign_in_links (
+    hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
   )
 `
 
@@ -32,6 +43,16 @@ export function openStore(path) {
   const deleteOne = db.prepare('DELETE FROM subscribers WHERE list = ? AND email_key = ?')
   const deleteList = db.prepare('DELETE FROM subscribers WHERE list = ?')
   const copyTo = db.prepare('VACUUM INTO ?')
+  const summarize = db.prepare('SELECT list, COUNT(*) AS total, MAX(created_at) AS newest FROM subscribers GROUP BY list')
+  const selectPage = db.prepare('SELECT email, created_at, notice FROM subscribers WHERE list = ? ORDER BY id DESC LIMIT ? OFFSET ?')
+  const insertLink = db.prepare('INSERT INTO sign_in_links (hash, email, expires_at) VALUES (?, ?, ?)')
+  const selectLink = db.prepare('SELECT email FROM sign_in_links WHERE hash = ? AND expires_at > ?')
+  const deleteLink = db.prepare('DELETE FROM sign_in_links WHERE hash = ?')
+  const insertSession = db.prepare('INSERT INTO sessions (hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)')
+  const selectSession = db.prepare('SELECT email FROM sessions WHERE hash = ? AND expires_at > ?')
+  const deleteSession = db.prepare('DELETE FROM sessions WHERE hash = ?')
+  const deleteOldLinks = db.prepare('DELETE FROM sign_in_links WHERE expires_at <= ?')
+  const deleteOldSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?')
 
   return {
     /** Keeps the first row of a repeated address, so its first time stays. */
@@ -40,6 +61,24 @@ export function openStore(path) {
     },
     counts: () => Object.fromEntries(countAll.all().map(({ list, total }) => [list, total])),
     rows: (list) => selectList.all(list).map((row) => ({ ...row })),
+    /** Per list: how many addresses, and when the newest arrived. */
+    summary: () => Object.fromEntries(summarize.all().map(({ list, total, newest }) => [list, { total, newest }])),
+    /** A part of a list, newest first, for the owner's page. */
+    page: (list, limit, offset) => selectPage.all(list, limit, offset).map((row) => ({ ...row })),
+
+    /** The owner's sign-in links and sessions. Each is stored as the hash of its secret value. */
+    addSignInLink: ({ hash, email, expiresAt }) => { insertLink.run(hash, email, expiresAt) },
+    signInLink: (hash, at) => selectLink.get(hash, at)?.email ?? null,
+    /** A link works once: it is gone as soon as it is used. */
+    takeSignInLink(hash, at) {
+      const email = selectLink.get(hash, at)?.email ?? null
+      deleteLink.run(hash)
+      return email
+    },
+    addSession: ({ hash, email, at, expiresAt }) => { insertSession.run(hash, email, at, expiresAt) },
+    session: (hash, at) => selectSession.get(hash, at)?.email ?? null,
+    removeSession: (hash) => { deleteSession.run(hash) },
+    removeExpired: (at) => deleteOldLinks.run(at).changes + deleteOldSessions.run(at).changes,
     remove: (list, key) => deleteOne.run(list, key).changes,
     clear: (list) => deleteList.run(list).changes,
     /** Moves every change into the main file and empties the journal next to it. Run it after a deletion. */
