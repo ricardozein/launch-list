@@ -3,6 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "description": "Stores the email addresses left in the waiting-list forms of FieldForField and ClaimGrep",
+  "license": "MIT",
+  "author": "Ricardo Zein",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ricardozein/launch-list.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=26"
